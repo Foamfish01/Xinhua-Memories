@@ -7,10 +7,10 @@
 <title>Project99</title>
 <link rel="icon" href="./plane.svg">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="./cover.woff2?v=1223a">
-<link rel="stylesheet" href="./book.css?v=1223c">
+<link rel="stylesheet" href="./book.css?v=1223f">
 <script defer src="./network.js?v=1222g"></script>
-<script defer src="./app.js?v=1223a"></script>
-<script defer src="./settings.js?v=1223c"></script>
+<script defer src="./app.js?v=1223e"></script>
+<script defer src="./settings.js?v=1223d"></script>
 <script defer src="./site-design.js?v=1222v"></script>
 </head>
 <body>
@@ -21,8 +21,10 @@
 <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8z"/></symbol>
 <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></symbol>
 <symbol id="skip" viewBox="0 0 24 24"><path d="M5 5v14l11-7z" fill="currentColor"/><path stroke-width="2.5" d="M19 5v14"/></symbol>
+<symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 7h3l12 10h3"/><path d="m18 14 3 3-3 3"/><path d="M3 17h3l12-10h3"/><path d="m18 4 3 3-3 3"/></symbol>
 <symbol id="music" viewBox="0 0 24 24"><path d="M9 17V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="15.5" rx="3" ry="2.5"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+<symbol id="arrowUp" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
 <symbol id="pen" viewBox="0 0 24 24"><path d="m15.5 5.5 3 3M4 20l4.8-1.3L21 6.5a2.5 2.5 0 0 0-3.5-3.6L5.2 15.2Z"/></symbol>
 <symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.4 7.6-2.6 6.2-6.2 2.6 2.6-6.2Z"/></symbol>
 <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
@@ -112,6 +114,14 @@ SOFTWARE.
    <button data-density="tight">紧凑</button>
    <button data-density="medium">适中</button>
    <button data-density="loose">宽松</button>
+  </div>
+ </div>
+ <div class="prefRow themeRow">
+  <span id="themeLabel">颜色主题</span>
+  <div class="density" role="group" aria-labelledby="themeLabel">
+   <button type="button" data-theme="system" aria-pressed="true">跟随系统</button>
+   <button type="button" data-theme="light" aria-pressed="false">浅色</button>
+   <button type="button" data-theme="dark" aria-pressed="false">深色</button>
   </div>
  </div>
  <div class="prefRow">

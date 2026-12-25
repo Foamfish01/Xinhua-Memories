@@ -66,6 +66,24 @@ async function readArchive(path){
  }
  const data=await archive;
  if(path==='counts')return Object.fromEntries(Object.entries(data).map(([k,v])=>[k,v.length]));
+ if(path==='random'||path.startsWith('random/')){
+  // 阅读版没有服务端，沿用互动版的规则：
+  // 大类在全部话题（含食堂专题）里挑选，小类只挑当前话题；回复和班级等不参与。
+  // 云端对应逻辑在 server/book-service.mjs 的 pickRandomMemory，修改时请两边一起看。
+  const scope=path.startsWith('random/')?path.slice(7):'';
+  const pool=[];
+  for(const [board,items] of Object.entries(data)){
+   if(board!=='food'&&!board.startsWith('t'))continue;
+   if(scope&&board!==scope)continue;
+   for(const item of items){
+    if(typeof item.content==='string'&&item.content.trim()){
+     pool.push({board,id:item.id,content:item.content,...(item.github?{github:item.github}:{}),...(item.signature?{signature:item.signature}:{}),stamp:item.stamp,photos:(item.photos||[]).map(({id,location})=>({id,location}))});
+    }
+   }
+  }
+  if(!pool.length)throw Error('暂时没有可随机阅读的内容。');
+  return pool[Math.floor(Math.random()*pool.length)];
+ }
  return data[path.slice(6)]||[];
 }
 function draft(parent,board){
@@ -95,7 +113,7 @@ const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 const safe = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const picker = '<input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple>';
 let route='', generation=0, records=[], toastTimer, jumpToPost=null;
-let submissions=[], busy=false;
+let submissions=[], busy=false, randomTarget=null;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 function alertUser(message){
  $('#toast').textContent=message;
@@ -311,8 +329,10 @@ function directory(group){
   `<a class="row" href="#${id}" data-key="${b.year?b.name:id.slice(1)+' '+b.name+' '+b.hint}">
     ${isClass?`<b>${b.name}</b>`:`<i>${id==='food'?'※':id.slice(1).padStart(2,'0')}</i>${b.name}`}
     <small></small>${icon('chev')}</a>`).join('');
+ const search=`<label class="search">${icon('search')}<input type="search" aria-label="查找分区" placeholder="${isClass?'找班级':'搜索话题'}"></label>`;
+ const tools=isClass?search:`<div class="directoryTools">${search}<button type="button" class="pale" data-act="random" aria-haspopup="dialog" title="随机回忆" aria-label="随机回忆">${icon('shuffle')}随机回忆</button></div>`;
  book.innerHTML=`${isClass?`<a class="back" href="#classes">${icon('arrow')} 班级专区</a>`:''}<div class="line"><div><h2>${heading}</h2><p class="sub">${isClass?heading+'，回自己的班里坐坐。':'18 个话题和 1 个食堂专题，来自 2026 届新华同学的接龙。'}</p></div>
- <label class="search">${icon('search')}<input type="search" aria-label="查找分区" placeholder="${isClass?'找班级':'搜索话题'}"></label></div>
+ ${tools}</div>
  <div class="directory ${isClass?'classes':''}">${rows}</div><p class="sub" id="none" hidden>没找到匹配的${isClass?'班级':'话题'}，换个词试试。</p>`;
  $('.search input').oninput=e=>{
   const word=e.target.value.toLowerCase().replace(/\s/g,'');
@@ -334,13 +354,64 @@ function entry(n){
  ${n.content?`<p>${safe(n.content)}</p>`:''}${photos?`<div class="attachments">${photos}</div>`:''}
  ${n.replies.length?`<div class="answers">${n.replies.map(entry).join('')}</div>`:''}</article>`;
 }
+function randomMemoryBody(memory){
+ const when=memory.stamp==='archive'?'原文档':date.format(new Date(memory.stamp));
+ const photos=(memory.photos||[]).map(p=>`<figure><img loading="lazy" decoding="async" src="${previewPath(p.id)}" alt="${safe(p.location||'回忆配图')}"><figcaption>${safe(p.location)}</figcaption></figure>`).join('');
+ return `<article class="entry">
+  <div class="meta"><strong>${byline(memory)}</strong><time>${when}</time></div>
+  <p>${safe(memory.content)}</p>${photos?`<div class="attachments">${photos}</div>`:''}
+ </article>`;
+}
+async function openRandom(button){
+ const inside=!!$('#randomMemory');
+ const startedAt=route;
+ button.disabled=true;
+ try{
+  const memory=await api(startedAt==='topics'?'random':'random/'+startedAt);
+  // 只接受能直接显示的公开记录，避免异常响应破坏弹窗。
+  if(route!==startedAt)return;
+  if(!memory||!Object.hasOwn(boards,memory.board)||!Number.isSafeInteger(memory.id)||typeof memory.content!=='string'||!memory.content.trim()||typeof memory.stamp!=='string'){
+   throw Error('暂时没有可随机阅读的内容。');
+  }
+  randomTarget={board:memory.board,id:memory.id};
+  if(inside){
+   if(modal.open&&$('#randomMemory'))$('#randomMemory').innerHTML=randomMemoryBody(memory);
+  }else{
+   // 等待期间如果用户已经打开了其他弹窗，就不要把它覆盖掉。
+   if(document.querySelector('dialog[open]'))return;
+   popup('随机回忆', `<div class="randomMemory" id="randomMemory">${randomMemoryBody(memory)}</div>
+   <div class="actions randomActions"><button type="button" class="pale" data-act="randomJump">查看原评论</button><button type="button" class="main" data-act="random">${icon('shuffle')}再选一条</button></div>`);
+  }
+ }catch(error){
+  if(route===startedAt&&(!inside||modal.open))alertUser(error.message);
+ }finally{
+  button.disabled=false;
+ }
+}
+async function jumpToRandom(){
+ const target=randomTarget;
+ if(!target)return;
+ jumpToPost=target;
+ if(route!==target.board)location.hash=target.board;
+ else await render(false);
+}
+function syncBackTop(){
+ const button=$('#backToTop');
+ if(button)button.hidden=scrollY<320;
+}
 function thread(){
  const {name,hint,year}=boards[route];
  const write=`<button class="main" data-act="writeHere">${icon('pen')}${published?'写草稿':'写回忆'}</button>`;
+ const random=year?'':`<button class="randomInline" data-act="random" aria-haspopup="dialog" title="随机回忆" aria-label="随机回忆">${icon('shuffle')}随机回忆</button>`;
+ const backTop=year?'':`<button type="button" id="backToTop" class="glass circle" data-act="backToTop" aria-label="回到顶端" title="回到顶端" hidden>${icon('arrowUp')}</button>`;
  book.innerHTML=`<div class="threadTop"><a href="#${year||'topics'}" class="back">${icon('arrow')} ${pages[year||'topics']}</a>
- <button data-act="settings" aria-haspopup="dialog">${icon('sliders')}网页设置</button></div>
+ <div class="threadActions">${random}
+  <button data-act="settings" aria-haspopup="dialog">${icon('sliders')}网页设置</button>
+ </div></div>
  <div class="line"><div><h2>${year?pages[year]+' ':''}<span>${name}</span></h2><p class="sub">${hint}</p></div>${records.length?write:''}</div>
- ${records.length?records.map(entry).join(''):`<div class="empty">${icon('pen')}<p>${published?(year&&year!=='y2026'?'去互动版查看班级留言，也可以先在这里写草稿。':'原文档的这一页还是空白。'):'这一页，等你写下第一句。'}</p>${write}</div>`}`;
+ ${records.length?records.map(entry).join(''):`<div class="empty">${icon('pen')}<p>${published?(year&&year!=='y2026'?'去互动版查看班级留言，也可以先在这里写草稿。':'原文档的这一页还是空白。'):'这一页，等你写下第一句。'}</p>${write}</div>`}
+ ${backTop}`;
+ syncBackTop();
  if(records.length){
   const area=document.createElement('div');
   area.className='line tools';
@@ -784,6 +855,9 @@ document.addEventListener('click',e=>{
   case 'about':
    popup(title,`<p>天津市新华中学的非官方回忆录。原文档收录了 2026 届同学写下的 18 个话题、食堂专题和 13 个班的文字记录。班级专区现已开放 2026、2027 和 2028 届。部分姓名和联系方式已做隐去处理。</p><p>${published?'这是公开阅读版，草稿仅保存在当前浏览器，暂不接收新投稿。':local?'本机体验版，投稿仅保存在本机。':'新留言和回复对访客公开，照片投稿单独交给建模者。'}请只分享自己的故事，替同学保管好隐私。</p><small>由 <a href="https://github.com/Foamfish01" target="_blank" rel="noopener noreferrer">Foamfish01</a> 创建。封面基于 <a href="https://github.com/Foamfish01/Xinhua-Rebuild" target="_blank" rel="noopener noreferrer">Xinhua-Rebuild</a> 的新华楼模型创作，采用 AI 绘制，按 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 分享。</small>`);
    break;
+  case 'random':openRandom(trigger);break;
+  case 'randomJump':jumpToRandom();break;
+  case 'backToTop':scrollTo({top:0,behavior:reduce.matches?'instant':'smooth'});break;
   case 'retry':forgetReads();render();break;
   case 'close':modal.close();break;
   case 'writeHere':if(Object.hasOwn(boards,route))compose(null,route);break;
@@ -907,6 +981,7 @@ function ambient(){
 }
 reduce.addEventListener?.('change',ambient);
 addEventListener('hashchange',()=>{finishDrag();render()});
+addEventListener('scroll',syncBackTop,{passive:true});
 let measureFrame=0;
 function queueMeasurement(){
  if(!measureFrame)measureFrame=requestAnimationFrame(()=>{measureFrame=0;selectTab(true)});
